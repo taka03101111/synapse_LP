@@ -6,6 +6,9 @@
   const point = get("point");
   const media = get("media");
   const guide = get("guide");
+  const view = get("view");
+  const hint = get("hint");
+  const memo = get("memo");
   const next = get("next");
   const prev = get("prev");
   const contact = get("contact");
@@ -59,6 +62,14 @@
       notes.append(heading,body);
     }
     paper.append(label,title,notes);
+    if (kind !== "done") {
+      const action = document.createElement("button");
+      action.type = "button";
+      action.className = "stour-paper-action";
+      action.textContent = steps[active].action;
+      action.addEventListener("click",advance);
+      paper.append(action);
+    }
     sample.append(paper);
     return sample;
   }
@@ -85,7 +96,7 @@
       const finish = () => {
         if (media.firstChild !== el) return;
         guide.hidden = false;
-        point.hidden = !step.hotspot;
+        point.hidden = hint.hidden = !step.hotspot;
         el.pause();
       };
       el.addEventListener("loadedmetadata", () => {
@@ -93,6 +104,7 @@
         if (!matchMedia("(prefers-reduced-motion: reduce)").matches && media.firstChild === el) {
           guide.hidden = true;
           point.hidden = true;
+          hint.hidden = true;
           el.play().catch(finish);
         }
       }, {once:true});
@@ -114,6 +126,38 @@
     el.src = step.mediaSrc;
   }
 
+  // Fit the reference screenshot on desktop. On a phone, pan a readable crop
+  // to the active control, mapping both the target and its callout to that crop.
+  function placeTarget() {
+    const step = steps[active];
+    if (point.hidden || !step.hotspot || !view.clientWidth) return;
+    const [cx,cy,w,h] = step.hotspot.map(n => n / 100);
+    const width = view.clientWidth, height = view.clientHeight;
+    const compact = width < 700 && step.mediaType === "image";
+    const imageWidth = compact ? Math.max(width,850) : width;
+    const imageHeight = imageWidth * step.height / step.width;
+    const bound = (n,min,max) => Math.max(min,Math.min(max,n));
+    const dx = bound(width*.5-imageWidth*cx,Math.min(0,width-imageWidth),0);
+    const dy = bound(height*.43-imageHeight*cy,Math.min(0,height-imageHeight),0);
+    media.style.width = imageWidth+"px";
+    media.style.transform = "translate("+dx+"px,"+dy+"px)";
+    const x = imageWidth*cx+dx, y = imageHeight*cy+dy;
+    const rectW = Math.min(width, Math.max(36,imageWidth*w));
+    const rectH = Math.min(height, Math.max(30,imageHeight*h));
+    const left = bound(x-rectW/2,0,width-rectW);
+    const top = bound(y-rectH/2,0,height-rectH);
+    Object.assign(point.style,{left:left+"px",top:top+"px",width:rectW+"px",height:rectH+"px"});
+    const above = top > hint.offsetHeight+22;
+    hint.dataset.side = above ? "above" : "below";
+    const hintX = bound(x-hint.offsetWidth/2,6,width-hint.offsetWidth-6);
+    hint.style.left = hintX+"px";
+    hint.style.top = bound(above ? top-hint.offsetHeight-9 : top+rectH+9,2,height-hint.offsetHeight-2)+"px";
+    hint.style.setProperty("--tip",bound(x-hintX,12,hint.offsetWidth-12)+"px");
+    if (!memo.hidden) {
+      Object.assign(memo.style,{left:(dx+.407*imageWidth)+"px",top:(dy+.464*imageHeight)+"px",width:(.337*imageWidth)+"px",height:(.074*imageHeight)+"px"});
+    }
+  }
+
   function show(index) {
     if (index < 0 || index >= steps.length) return;
     const focus = document.activeElement;
@@ -128,11 +172,15 @@
     guide.querySelector("h3").textContent = step.title;
     guide.querySelector("p").textContent = step.description;
     guide.hidden = false;
-    point.hidden = !step.hotspot;
-    point.setAttribute("aria-label",step.title + "、次に進む");
-    if (step.hotspot) {
-      ["--x","--y","--w","--h"].forEach((key,i) => point.style.setProperty(key, step.hotspot[i] + "%"));
-    }
+    point.hidden = !step.hotspot || step.mediaType === "sample";
+    hint.hidden = last;
+    point.setAttribute("aria-label",step.action);
+    get("instruction").textContent = step.action;
+    get("purpose").textContent = step.purpose;
+    view.dataset.screen = String(step.mediaType !== "sample");
+    memo.hidden = step.id !== 3;
+    media.style.width = "";
+    media.style.transform = "";
     prev.disabled = index === 0;
     next.hidden = last;
     contact.hidden = !last;
@@ -144,9 +192,13 @@
     progress.setAttribute("aria-valuemax",steps.length);
     progress.setAttribute("aria-valuenow",index + 1);
     progress.firstElementChild.style.width = ((index + 1) / steps.length * 100) + "%";
+    if (hint.parentElement !== view) view.append(hint);
     setMedia(step);
+    if (step.mediaType === "sample" && !last) media.querySelector(".stour-paper").append(hint);
+    placeTarget();
     preloadNext();
     if (last && (focus === next || focus === point)) contact.focus({preventScroll:true});
+    if (!last && focus === next) next.focus({preventScroll:true});
     if (!index && focus === prev) next.focus({preventScroll:true});
   }
 
@@ -155,6 +207,8 @@
     if (nextId != null) show(steps.findIndex(step => step.id === nextId));
   };
   point.addEventListener("click",advance);
+
+  new ResizeObserver(placeTarget).observe(view);
   next.addEventListener("click",advance);
   prev.addEventListener("click",() => show(active - 1));
   get("restart").addEventListener("click",() => show(0));
@@ -200,6 +254,17 @@
     if (event.key === "ArrowRight") { event.preventDefault(); advance(); }
     if (event.key === "ArrowLeft") { event.preventDefault(); show(active - 1); }
   });
-  show(0);
+  const intro = document.querySelector(".stour-intro");
+  intro.hidden = false;
+  intro.querySelector(".stour-start").addEventListener("click", () => {
+    player.hidden = false;
+    intro.hidden = true;
+    show(0);
+    player.scrollIntoView({block:"start",behavior:"instant"});
+    next.focus({preventScroll:true});
+  }, {once:true});
 })();
+
+
+
 
